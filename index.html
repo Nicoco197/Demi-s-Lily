@@ -69,16 +69,16 @@ const stems = lilies.map(L => {
   const start = [h[0] - a[0] * 0.08, h[1] - a[1] * 0.08, h[2] - a[2] * 0.08];
   const ctrl = [h[0] * 0.55, h[1] - 0.9, h[2] * 0.55];
   const bottom = [h[0] * 0.14, -3.35, h[2] * 0.14];
-  const end = [h[0] * 0.18, TIE[1], h[2] * 0.18];             // gathered at the ribbon
+  const end = [h[0] * 0.18, TIE[1], h[2] * 0.18];             
   const pts = [];
-  for (let i = 0; i <= 80; i++) {           // curve from the flower down to the tie
+  for (let i = 0; i <= 80; i++) {           
     const t = i / 80, u = 1 - t;
     pts.push([u * u * start[0] + 2 * u * t * ctrl[0] + t * t * end[0],
               u * u * start[1] + 2 * u * t * ctrl[1] + t * t * end[1],
               u * u * start[2] + 2 * u * t * ctrl[2] + t * t * end[2]]);
   }
   const last = pts[pts.length - 1];
-  for (let i = 1; i <= 40; i++) {           // straight on down past the ribbon
+  for (let i = 1; i <= 40; i++) {           
     const t = i / 40;
     pts.push([lerp(last[0], bottom[0], t), lerp(last[1], bottom[1], t), lerp(last[2], bottom[2], t)]);
   }
@@ -127,7 +127,7 @@ resize();
 
 
 const D = 12, TILT = 24 * Math.PI / 180, ct = Math.cos(TILT), st = Math.sin(TILT), YMID = -0.5;
-const LX = -0.45, LY = 0.62, LZ = 0.64;               // light, in view space (upper left, toward viewer)
+const LX = -0.45, LY = 0.62, LZ = 0.64;               
 let cyw = 1, syw = 0, fade = 1;
 
 function emit(x, y, z, nx, ny, nz, r, g, b, mat, shine) {
@@ -165,7 +165,7 @@ function drawLily(L, bloom, t) {
     const d = [dx * s[0] + dz * o[0], dx * s[1] + dz * o[1], dx * s[2] + dz * o[2]];   // outward
     const tg = [-dz * s[0] + dx * o[0], -dz * s[1] + dx * o[1], -dz * s[2] + dx * o[2]]; // across
     const wMax = (outer ? 0.2 : 0.27) * size * (0.55 + 0.45 * bloom);
-    // centre line of the petal: angle from the flower's axis grows along the petal (curls back when open)
+    
     let rr = 0.03, hh = 0;
     for (let i = 0; i < NU; i++) {
       const u = i / (NU - 1);
@@ -189,7 +189,7 @@ function drawLily(L, bloom, t) {
         const lift = 0.28 * w * v * v + 0.03 * Math.sin(u * 22 + p * 1.7) * av * av * av * bloom - 0.02 * Math.exp(-((v / 0.15) ** 2));
         const x = bx + tg[0] * across + N[0] * lift, y = by + tg[1] * across + N[1] * lift, z = bz + tg[2] * across + N[2] * lift;
         const n = norm(N[0] - tg[0] * 0.56 * v, N[1] - tg[1] * 0.56 * v, N[2] - tg[2] * 0.56 * v);
-        // colour: white edges, pink heart, deep magenta midline, green-gold throat, dark freckles
+        
         const pink = smooth(1.02, 0.5, av) * smooth(1.15, 0.55, u);
         let r = lerp(255, 240, pink), g = lerp(238, 92, pink), b = lerp(246, 156, pink);
         const mid = Math.exp(-((v / 0.22) ** 2)) * smooth(0.95, 0.25, u);
@@ -205,7 +205,7 @@ function drawLily(L, bloom, t) {
       }
     }
   }
-  // stamens + pistil appear as the flower opens
+  
   const show = smooth(0.35, 0.8, bloom);
   if (show <= 0) return;
   for (let k = 0; k < 7; k++) {
@@ -267,7 +267,7 @@ function drawLeaves() {
 
 function drawRibbon(t) {
   const y0 = TIE[1] - 0.1, col = [214, 170, 250];
-  for (let i = 0; i < 64; i++) {                         // band around the stems
+  for (let i = 0; i < 64; i++) {                         
     const a = i / 64 * 6.28;
     for (let j = 0; j < 5; j++) {
       const y = y0 - 0.08 + j * 0.04;
@@ -275,7 +275,7 @@ function drawRibbon(t) {
     }
   }
   const front = [0, y0, 0.33];
-  for (const sgn of [-1, 1]) {                           // two loops of the bow
+  for (const sgn of [-1, 1]) {                           
     for (let i = 0; i < 70; i++) {
       const q = i / 70 * 6.28;
       const lx = sgn * (0.34 + 0.34 * Math.cos(q)), ly = 0.2 * Math.sin(q) + 0.05;
@@ -284,13 +284,13 @@ function drawRibbon(t) {
         emit(front[0] + lx, front[1] + ly, front[2] + zz + 0.1 * Math.cos(q) * 0.5, 0, 0, 1, col[0], col[1] * 0.95, col[2], RIBBON, 0.6);
       }
     }
-    for (let i = 0; i < 40; i++) {                        // tails
+    for (let i = 0; i < 40; i++) {                        
       const u = i / 39;
       const x = front[0] + sgn * (0.05 + 0.3 * u + 0.04 * Math.sin(u * 7 + t)), y = front[1] - 0.05 - 0.75 * u;
       for (let j = 0; j < 4; j++) emit(x + (j - 1.5) * 0.03, y, front[2] + 0.04, 0, 0, 1, col[0] * 0.9, col[1] * 0.85, col[2] * 0.95, RIBBON, 0.5);
     }
   }
-  for (let i = 0; i < 40; i++) {                           // knot
+  for (let i = 0; i < 40; i++) {                           
     const q = i / 40 * 6.28;
     emit(front[0] + Math.cos(q) * 0.07, front[1] + 0.05 + Math.sin(q) * 0.07, front[2] + 0.06, Math.cos(q), Math.sin(q), 1, 236, 204, 255, RIBBON, 0.7);
   }
@@ -434,7 +434,7 @@ if (location.hash !== "#still") {
   const loop = (now) => {
     requestAnimationFrame(loop);
     if (t0 === null) t0 = now;
-    if (now - last < 1000 / 40) return;      // ~40 fps is plenty
+    if (now - last < 1000 / 40) return;      
     last = now;
     frame((now - t0) / 1000);
   };
