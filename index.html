@@ -6,7 +6,7 @@
 <title>for Demi</title>
 <style>
   html, body { margin: 0; height: 100%; background: #060406; overflow: hidden; }
-  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -16,380 +16,485 @@
 
 const TO = "Demi";
 const FROM = "Nico";
-const LINE1 = "for " + TO;
-const LINE2 = "love, " + FROM;
+const LINE1 = "i love you so much";
 
+const HIM = (FROM.replace(/[^a-z]/gi, "") || "NICO").toUpperCase();
+const HER = (TO.replace(/[^a-z]/gi, "") || "DEMI").toUpperCase();
+const himL = HIM.toLowerCase(), herL = HER.toLowerCase();
 
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d");
 
-
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 const smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 const lerp = (a, b, t) => a + (b - a) * t;
+const lerp2 = (p, q, t) => [lerp(p[0], q[0], t), lerp(p[1], q[1], t)];
+const add = (p, d, l) => [p[0] + d[0] * l, p[1] + d[1] * l];
 const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 function rng(seed) { return () => { seed = (seed + 0x6D2B79F5) | 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-const norm = (x, y, z) => { const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; };
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const easeBack = (x) => { x = clamp(x, 0, 1); const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const D2R = Math.PI / 180;
+// angles: limbs measured from straight down, torso from straight up; positive = the way the figure faces (f)
+const dirDn = (a, f) => [f * Math.sin(a), -Math.cos(a)];
+const dirUp = (a, f) => [f * Math.sin(a), Math.cos(a)];
 
+// timeline (seconds)
+const T = {
+  walk0: -10, walk1: -9,       // (no walk: Nico is already down on one knee
+  kneel0: -9, kneel1: -8,      //  with his hand out when it starts)
+  reach0: -8, reach1: -7,
+  ring0: 0.8, ring1: 1.35,     // the ring appears
+  text: 2.0,                   // the message types out
+  yes: 3.4,                    // Demi lights up: hop, hearts
+  big: 4.0,                    // big heart
+};
 
-const PETAL = 1, SPECK = 2, FILAMENT = 3, ANTHER = 4, PISTIL = 5, STEM = 6, LEAF = 7, RIBBON = 8, FILLER = 9, POLLEN = 10;
-const petalWord = TO.toLowerCase().replace(/[^a-z]/g, "") || "love";
-const leafWord = FROM.toLowerCase().replace(/[^a-z]/g, "") || "leaf";
+// materials
+const M_HIM_LIMB = 1, M_HIM_FILL = 2, M_HER_LIMB = 3, M_HER_FILL = 4, M_HAIR = 5, M_DRESS = 6,
+      M_PW = 7, M_PB = 8, M_RING = 9, M_GEM = 10, M_HEART = 11, M_GLYPH = 12;
+const SOLID = new Uint8Array(16); for (const m of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) SOLID[m] = 1;
 
+// colours
+const NICO_C = [140, 200, 255], DEMI_C = [255, 206, 222], DEMI_SKIN = [255, 218, 212],
+      HAIR_C = [228, 46, 38], DRESS_C = [245, 96, 158], PW_C = [240, 242, 250], PB_C = [118, 118, 140],
+      GOLD = [255, 204, 92], GEM_C = [215, 242, 255];
+const HCOL = [[255, 90, 140], [255, 60, 100], [255, 140, 190], [236, 120, 255], [255, 170, 205]];
 
-const R = rng(7);
-const lilies = [];
-{
-  
-  const ring = 6;
-  lilies.push({ head: [0, 1.25, 0.05], axis: norm(0.05, 1, 0.22), spin: 0.3, delay: 2.2 });
-  for (let k = 0; k < ring; k++) {
-    const a = (k / ring) * Math.PI * 2 + 0.25 + (R() - 0.5) * 0.25;
-    const lean = (40 + R() * 14) * Math.PI / 180;
-    const rad = 1.2 + R() * 0.15, h = 0.25 + R() * 0.4;
-    lilies.push({
-      head: [Math.sin(a) * rad, h, Math.cos(a) * rad],
-      axis: norm(Math.sin(a) * Math.sin(lean), Math.cos(lean), Math.cos(a) * Math.sin(lean)),
-      spin: R() * 6.28, delay: 0.4 + k * 0.28 + R() * 0.3,
-    });
-  }
-  for (const L of lilies) {
-    const a = L.axis;
-    const ref = Math.abs(a[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0];
-    L.side = norm(...cross(ref, a));
-    L.other = cross(a, L.side);
-    L.size = 0.92 + R() * 0.16;
-    L.seed = R() * 1000;
-  }
-}
-const TIE = [0, -1.45, 0];
-const stems = lilies.map(L => {
-  const h = L.head, a = L.axis;
-  const start = [h[0] - a[0] * 0.08, h[1] - a[1] * 0.08, h[2] - a[2] * 0.08];
-  const ctrl = [h[0] * 0.55, h[1] - 0.9, h[2] * 0.55];
-  const bottom = [h[0] * 0.14, -3.35, h[2] * 0.14];
-  const end = [h[0] * 0.18, TIE[1], h[2] * 0.18];             
-  const pts = [];
-  for (let i = 0; i <= 80; i++) {           
-    const t = i / 80, u = 1 - t;
-    pts.push([u * u * start[0] + 2 * u * t * ctrl[0] + t * t * end[0],
-              u * u * start[1] + 2 * u * t * ctrl[1] + t * t * end[1],
-              u * u * start[2] + 2 * u * t * ctrl[2] + t * t * end[2]]);
-  }
-  const last = pts[pts.length - 1];
-  for (let i = 1; i <= 40; i++) {           
-    const t = i / 40;
-    pts.push([lerp(last[0], bottom[0], t), lerp(last[1], bottom[1], t), lerp(last[2], bottom[2], t)]);
-  }
-  return pts;
-});
-const leaves = [];
-lilies.forEach((L, k) => {
-  const pts = stems[k];
-  for (let j = 0; j < 2; j++) {
-    const at = pts[28 + j * 24 + Math.floor(R() * 8)];
-    const out = norm(at[0] + (R() - 0.5) * 0.6, 0, at[2] + (R() - 0.5) * 0.6);
-    const dir = norm(out[0] * 0.8, 0.55 + R() * 0.3, out[2] * 0.8);
-    const side = norm(...cross(dir, [0, 1, 0]));
-    leaves.push({ base: at, dir, side, up: cross(side, dir), len: 0.75 + R() * 0.35, wid: 0.11 + R() * 0.04, droop: 0.25 + R() * 0.2 });
-  }
-});
-const fillers = [];
-for (let i = 0; i < 48; i++) {
-  const a = R() * 6.28, r = 0.4 + R() * 1.35, y = -0.25 + R() * 1.4;
-  const c = [Math.sin(a) * r, y - r * 0.18, Math.cos(a) * r];
-  for (let j = 0; j < 7; j++) fillers.push([c[0] + (R() - 0.5) * 0.16, c[1] + (R() - 0.5) * 0.16, c[2] + (R() - 0.5) * 0.16]);
-}
-const pollen = [];
-for (let i = 0; i < 90; i++) pollen.push({ a: R() * 6.28, r: 0.4 + R() * 2.3, y0: R() * 7, sp: 0.18 + R() * 0.25, ph: R() * 6.28 });
+// background
+const RS = rng(11);
+const stars = [];
+for (let i = 0; i < 170; i++) stars.push({ x: -5 + RS() * 10.5, y: 0.25 + RS() * 5.2, ph: RS() * 6.28, sp: 0.6 + RS() * 1.8, b: 0.4 + RS() * 0.6, c: [[200, 170, 255], [255, 190, 220], [255, 228, 180]][(RS() * 3) | 0] });
+const dust = [];
+for (let i = 0; i < 80; i++) dust.push({ x: -2.4 + RS() * 5.2, y0: RS() * 5, sp: 0.08 + RS() * 0.18, ph: RS() * 6.28, c: RS() < 0.5 ? [255, 214, 140] : [255, 170, 210] });
 
+// ---------- grid ----------
+let W, H, DPR, font, cw, ch, cols, rows, S, OX, OY, fade = 1, curObj = 0;
+let cr, cg, cb, cl, cm, co, gi, gl, keys, order, keyCount = new Uint32Array(4097), start = new Uint32Array(4098);
+const bc1 = document.createElement("canvas"), bc2 = document.createElement("canvas");
+const b1 = bc1.getContext("2d"), b2 = bc2.getContext("2d");
 
-let W, H, DPR, font, cw, ch, cols, rows, zb, cr, cg, cbl, cm, cl, co, f, cx, cy;
-let curObj = 0;
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = canvas.width = Math.round(innerWidth * DPR);
   H = canvas.height = Math.round(innerHeight * DPR);
-  const fs = clamp(Math.min(innerWidth / 70, innerHeight / 105), 6.5, 11) * DPR;
+  const fs = clamp(Math.min(innerWidth / 90, innerHeight / 125), 5.5, 9.5) * DPR;
   font = `bold ${fs}px ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace`;
   ctx.font = font;
   cw = ctx.measureText("M").width; ch = fs * 1.08;
-  cols = Math.floor(W / cw); rows = Math.floor(H / ch);
+  cols = Math.floor(W / cw) + 1; rows = Math.floor(H / ch) + 1;
   const n = cols * rows;
-  zb = new Float32Array(n); cr = new Float32Array(n); cg = new Float32Array(n); cbl = new Float32Array(n);
-  cm = new Uint8Array(n); cl = new Float32Array(n); co = new Uint8Array(n);
-  f = Math.min(1.45 * H, 2.3 * W);
-  cx = W / 2; cy = H * 0.45;
+  cr = new Float32Array(n); cg = new Float32Array(n); cb = new Float32Array(n); cl = new Float32Array(n);
+  cm = new Uint8Array(n); co = new Uint8Array(n); gi = new Int16Array(n); gl = new Array(n);
+  keys = new Uint16Array(n); order = new Int32Array(n);
+  S = Math.min(H * 0.72 / 4.9, W * 0.92 / 3.9);   // pixels per world unit
+  OX = W / 2 - 0.15 * S;
+  OY = H * 0.76;                                  // the floor
+  bc1.width = Math.max(1, W >> 2); bc1.height = Math.max(1, H >> 2);
+  bc2.width = Math.max(1, (W / 12) | 0); bc2.height = Math.max(1, (H / 12) | 0);
 }
 addEventListener("resize", resize);
 resize();
 
+const sx = (x) => OX + x * S, sy = (y) => OY - y * S;
+const LX = -0.45, LY = 0.62, LZ = 0.64;
 
-const D = 12, TILT = 24 * Math.PI / 180, ct = Math.cos(TILT), st = Math.sin(TILT), YMID = -0.5;
-const LX = -0.45, LY = 0.62, LZ = 0.64;               
-let cyw = 1, syw = 0, fade = 1;
+function eachCell(x0, y0, x1, y1, fn) {
+  const c0 = Math.max(0, Math.floor(sx(x0) / cw)), c1 = Math.min(cols - 1, Math.floor(sx(x1) / cw));
+  const r0 = Math.max(0, Math.floor(sy(y1) / ch)), r1 = Math.min(rows - 1, Math.floor(sy(y0) / ch));
+  for (let r = r0; r <= r1; r++) {
+    const wy = (OY - (r + 0.5) * ch) / S;
+    for (let c = c0; c <= c1; c++) fn(c, r, ((c + 0.5) * cw - OX) / S, wy);
+  }
+}
 
-function emit(x, y, z, nx, ny, nz, r, g, b, mat, shine) {
-  const x1 = x * cyw + z * syw, z1 = -x * syw + z * cyw;
-  const y2 = y * ct - z1 * st, z2 = y * st + z1 * ct;
-  const depth = D - z2;
-  const col = ((cx + f * x1 / depth) / cw) | 0, row = ((cy - f * (y2 - YMID) / depth) / ch) | 0;
-  if (col < 0 || col >= cols || row < 0 || row >= rows) return;
-  const i = row * cols + col;
-  if (depth >= zb[i]) return;
-  zb[i] = depth;
-  let mx = nx * cyw + nz * syw, mz = -nx * syw + nz * cyw;
-  let my = ny * ct - mz * st; mz = ny * st + mz * ct;
-  if (mz < 0) { mx = -mx; my = -my; mz = -mz; }
-  const d = mx * LX + my * LY + mz * LZ;
-  const hz = mx * LX * 0.5 + my * LY * 0.5 + mz * (LZ * 0.5 + 0.5);
+function put(c, r, base, nx, ny, nz, shine, mat, g, dim) {
+  const i = r * cols + c;
+  const d = nx * LX + ny * LY + nz * LZ;
+  const hz = nx * LX * 0.5 + ny * LY * 0.5 + nz * (LZ * 0.5 + 0.5);
   const spec = shine * Math.pow(Math.max(0, hz), 28);
-  const rim = 0.25 * Math.pow(1 - mz, 3);
-  const lum = 0.30 + 0.72 * Math.max(0, d) + rim;
-  cr[i] = (r * lum + 255 * spec) * fade; cg[i] = (g * lum + 255 * spec) * fade; cbl[i] = (b * lum + 255 * spec) * fade;
-  cm[i] = mat; co[i] = curObj; cl[i] = clamp((lum + spec) * fade, 0, 1.2);
+  const rim = 0.22 * Math.pow(1 - Math.max(0, nz), 3);
+  let lum = (0.32 + 0.7 * Math.max(0, d) + rim) * dim;
+  if (mat === M_PW || mat === M_PB) lum = 0.55 + 0.45 * lum;   // soft plush: flatter light so the patches read
+  cr[i] = (base[0] * lum + 255 * spec) * fade; cg[i] = (base[1] * lum + 255 * spec) * fade; cb[i] = (base[2] * lum + 255 * spec) * fade;
+  cl[i] = clamp((lum + spec) * fade, 0, 1.2); cm[i] = mat; gi[i] = g; co[i] = curObj;
 }
 
-
-const NU = 46, NV = 15;
-const thetaR = new Float32Array(NU), thetaH = new Float32Array(NU), thetaA = new Float32Array(NU);
-function drawLily(L, bloom, t) {
-  const a = L.axis, s = L.side, o = L.other, h = L.head, size = L.size;
-  const len = 1.1 * size * (0.7 + 0.3 * bloom);
-  const budTint = 1 - smooth(0.05, 0.55, bloom);
-  for (let p = 0; p < 6; p++) {
-    const outer = p % 2 === 1;
-    const phi = L.spin + p * Math.PI / 3;
-    const dx = Math.cos(phi), dz = Math.sin(phi);
-    const d = [dx * s[0] + dz * o[0], dx * s[1] + dz * o[1], dx * s[2] + dz * o[2]];   // outward
-    const tg = [-dz * s[0] + dx * o[0], -dz * s[1] + dx * o[1], -dz * s[2] + dx * o[2]]; // across
-    const wMax = (outer ? 0.2 : 0.27) * size * (0.55 + 0.45 * bloom);
-    
-    let rr = 0.03, hh = 0;
-    for (let i = 0; i < NU; i++) {
-      const u = i / (NU - 1);
-      const closed = 6 + 10 * u;
-      const open = 24 + 88 * Math.pow(u, 1.9) + (outer ? 6 : 0);
-      const th = lerp(closed, open, bloom) * Math.PI / 180;
-      thetaA[i] = th; thetaR[i] = rr; thetaH[i] = hh;
-      rr += Math.sin(th) * len / (NU - 1); hh += Math.cos(th) * len / (NU - 1);
-    }
-    for (let i = 0; i < NU; i++) {
-      const u = i / (NU - 1), th = thetaA[i];
-      const w = wMax * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.75)), 0.85);
-      const sn = Math.sin(th), cs = Math.cos(th);
-      const N = [-d[0] * cs + a[0] * sn, -d[1] * cs + a[1] * sn, -d[2] * cs + a[2] * sn];       // inner face
-      const bx = h[0] + a[0] * thetaH[i] + d[0] * thetaR[i];
-      const by = h[1] + a[1] * thetaH[i] + d[1] * thetaR[i];
-      const bz = h[2] + a[2] * thetaH[i] + d[2] * thetaR[i];
-      for (let j = 0; j < NV; j++) {
-        const v = j / (NV - 1) * 2 - 1, av = Math.abs(v);
-        const across = v * w;
-        const lift = 0.28 * w * v * v + 0.03 * Math.sin(u * 22 + p * 1.7) * av * av * av * bloom - 0.02 * Math.exp(-((v / 0.15) ** 2));
-        const x = bx + tg[0] * across + N[0] * lift, y = by + tg[1] * across + N[1] * lift, z = bz + tg[2] * across + N[2] * lift;
-        const n = norm(N[0] - tg[0] * 0.56 * v, N[1] - tg[1] * 0.56 * v, N[2] - tg[2] * 0.56 * v);
-        
-        const pink = smooth(1.02, 0.5, av) * smooth(1.15, 0.55, u);
-        let r = lerp(255, 240, pink), g = lerp(238, 92, pink), b = lerp(246, 156, pink);
-        const mid = Math.exp(-((v / 0.22) ** 2)) * smooth(0.95, 0.25, u);
-        r = lerp(r, 205, 0.7 * mid); g = lerp(g, 34, 0.7 * mid); b = lerp(b, 112, 0.7 * mid);
-        const throat = smooth(0.16, 0.0, u);
-        r = lerp(r, 214, throat); g = lerp(g, 226, throat); b = lerp(b, 120, throat);
-        let mat = PETAL;
-        if (u > 0.14 && u < 0.6 && av < 0.7 && hash(L.seed + p * 97 + Math.round(u * 40) * 13 + Math.round(v * 9) * 3.1) < 0.09 * bloom) {
-          r = 128; g = 18; b = 66; mat = SPECK;
-        }
-        r = lerp(r, 196, budTint); g = lerp(g, 222, budTint); b = lerp(b, 168, budTint);
-        emit(x, y, z, n[0], n[1], n[2], r, g, b, mat, 0.18);
-      }
-    }
-  }
-  
-  const show = smooth(0.35, 0.8, bloom);
-  if (show <= 0) return;
-  for (let k = 0; k < 7; k++) {
-    const pistil = k === 6;
-    const phi = L.spin + (k + 0.5) * Math.PI / 3;
-    const dx = Math.cos(phi), dz = Math.sin(phi);
-    const d = [dx * s[0] + dz * o[0], dx * s[1] + dz * o[1], dx * s[2] + dz * o[2]];
-    const spread = pistil ? 0.08 : 0.42, reach = (pistil ? 0.62 : 0.55) * size * show;
-    let tip;
-    for (let i = 0; i <= 18; i++) {
-      const u = i / 18;
-      const out = spread * u * u * reach;
-      tip = [h[0] + a[0] * u * reach + d[0] * out, h[1] + a[1] * u * reach + d[1] * out, h[2] + a[2] * u * reach + d[2] * out];
-      emit(tip[0], tip[1], tip[2], d[0], d[1], d[2], pistil ? 170 : 236, pistil ? 205 : 232, pistil ? 120 : 190, pistil ? PISTIL : FILAMENT, 0.1);
-    }
-    const cnt = pistil ? 10 : 10;
-    for (let i = 0; i < cnt; i++) {
-      const q = i / cnt * 6.28, rr = pistil ? 0.035 : 0.026;
-      const along = pistil ? 0 : (i % 2 ? 0.05 : -0.05);
-      const x = tip[0] + Math.cos(q) * rr + s[0] * along, y = tip[1] + Math.sin(q) * rr * 0.6 + s[1] * along, z = tip[2] + Math.sin(q) * rr + s[2] * along;
-      emit(x, y, z, Math.cos(q), 0.4, Math.sin(q), pistil ? 150 : 168, pistil ? 70 : 64, pistil ? 110 : 24, pistil ? PISTIL : ANTHER, 0.2);
-    }
-  }
+function putFlat(c, r, rgb, chr, k) {
+  if (c < 0 || c >= cols || r < 0 || r >= rows) return;
+  const i = r * cols + c, a = k * fade;
+  cr[i] = rgb[0] * a; cg[i] = rgb[1] * a; cb[i] = rgb[2] * a; cl[i] = 1; cm[i] = M_GLYPH; gl[i] = chr; co[i] = curObj;
+}
+function putText(x, y, str, rgb, k) {
+  const r = Math.floor(sy(y) / ch), c0 = Math.round(sx(x) / cw - str.length / 2);
+  for (let j = 0; j < str.length; j++) putFlat(c0 + j, r, rgb, str[j], k);
+}
+function sparkle(x, y, n, k, rgb) {
+  if (k <= 0.03) return;
+  const c = Math.floor(sx(x) / cw), r = Math.floor(sy(y) / ch);
+  putFlat(c, r, rgb, "*", k);
+  const nh = Math.round(n * 1.8);
+  for (let j = 1; j <= nh; j++) { const a = k * (1 - j / (nh + 1)); putFlat(c - j, r, rgb, "-", a); putFlat(c + j, r, rgb, "-", a); }
+  for (let j = 1; j <= n; j++) { const a = k * (1 - j / (n + 1)); putFlat(c, r - j, rgb, "|", a); putFlat(c, r + j, rgb, "|", a); }
 }
 
-function drawStems() {
-  for (const pts of stems) {
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i], q = pts[Math.min(i + 1, pts.length - 1)], m = pts[Math.max(i - 1, 0)];
-      const tdir = norm(q[0] - m[0], q[1] - m[1], q[2] - m[2]);
-      const s1 = norm(...cross(tdir, [0.3, 0.2, 0.9])), s2 = cross(tdir, s1);
-      const shade = i > 80 ? 0.85 : 1;
-      for (let k = 0; k < 7; k++) {
-        const ang = k / 7 * 6.28, c = Math.cos(ang), sn = Math.sin(ang);
-        const nx = s1[0] * c + s2[0] * sn, ny = s1[1] * c + s2[1] * sn, nz = s1[2] * c + s2[2] * sn;
-        emit(p[0] + nx * 0.035, p[1] + ny * 0.035, p[2] + nz * 0.035, nx, ny, nz, 84 * shade, 150 * shade, 64 * shade, STEM, 0.15);
-      }
-    }
-  }
+// a capsule whose letters run along it (N-I-C-O down an arm); returns the letter count so a chain continues
+function limb(a, b, rad, base, mat, g0, dim) {
+  const ax = sx(a[0]), ay = sy(a[1]), bx = sx(b[0]), by = sy(b[1]);
+  const Lpx = Math.hypot(bx - ax, by - ay) + 1e-6, ux = Math.abs(bx - ax) / Lpx, uy = Math.abs(by - ay) / Lpx;
+  const step = Math.min(ux > 1e-3 ? cw / ux : 1e9, uy > 1e-3 ? ch / uy : 1e9);
+  const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy + 1e-12, r2 = rad * rad;
+  eachCell(Math.min(a[0], b[0]) - rad, Math.min(a[1], b[1]) - rad, Math.max(a[0], b[0]) + rad, Math.max(a[1], b[1]) + rad, (c, r, x, y) => {
+    let tt = ((x - a[0]) * dx + (y - a[1]) * dy) / L2; tt = tt < 0 ? 0 : tt > 1 ? 1 : tt;
+    const ex = x - a[0] - dx * tt, ey = y - a[1] - dy * tt, d2 = ex * ex + ey * ey;
+    if (d2 > r2) return;
+    put(c, r, base, ex / rad, ey / rad, Math.sqrt(1 - d2 / r2), 0.25, mat, g0 + Math.floor(tt * Lpx / step), dim);
+  });
+  return g0 + Math.round(Lpx / step);
 }
 
-function drawLeaves() {
-  for (const lf of leaves) {
-    for (let i = 0; i < 28; i++) {
-      const u = i / 27;
-      const w = lf.wid * Math.sin(Math.PI * Math.pow(u, 0.6));
-      const droop = lf.droop * u * u;
-      for (let j = 0; j < 7; j++) {
-        const v = j / 6 * 2 - 1;
-        const x = lf.base[0] + lf.dir[0] * u * lf.len + lf.side[0] * v * w - lf.up[0] * droop + lf.up[0] * 0.04 * v * v;
-        const y = lf.base[1] + lf.dir[1] * u * lf.len + lf.side[1] * v * w - lf.up[1] * droop + lf.up[1] * 0.04 * v * v;
-        const z = lf.base[2] + lf.dir[2] * u * lf.len + lf.side[2] * v * w - lf.up[2] * droop + lf.up[2] * 0.04 * v * v;
-        const rib = Math.exp(-((v / 0.2) ** 2));
-        emit(x, y, z, lf.up[0], lf.up[1], lf.up[2], lerp(46, 120, rib * 0.6 + u * 0.3), lerp(112, 182, rib * 0.6 + u * 0.3), lerp(48, 90, rib * 0.5), LEAF, 0.25);
-      }
-    }
-  }
+function ellipse(x0, y0, rx, ry, rot, base, mat, dim, shine, clip, tint) {
+  const cs = Math.cos(rot), sn = Math.sin(rot), R = Math.max(rx, ry);
+  eachCell(x0 - R, y0 - R, x0 + R, y0 + R, (c, r, x, y) => {
+    const dx = x - x0, dy = y - y0;
+    const u = (dx * cs + dy * sn) / rx, v = (-dx * sn + dy * cs) / ry, q = u * u + v * v;
+    if (q > 1) return;
+    if (clip && !clip(x, y)) return;
+    put(c, r, base, (u * cs - v * sn) * 0.9, (u * sn + v * cs) * 0.9, Math.sqrt(1 - q), shine, mat, 0, dim * (tint ? tint(x, y) : 1));
+  });
 }
 
-function drawRibbon(t) {
-  const y0 = TIE[1] - 0.1, col = [214, 170, 250];
-  for (let i = 0; i < 64; i++) {                         
-    const a = i / 64 * 6.28;
-    for (let j = 0; j < 5; j++) {
-      const y = y0 - 0.08 + j * 0.04;
-      emit(Math.sin(a) * 0.3, y, Math.cos(a) * 0.3, Math.sin(a), 0, Math.cos(a), col[0], col[1], col[2], RIBBON, 0.6);
-    }
-  }
-  const front = [0, y0, 0.33];
-  for (const sgn of [-1, 1]) {                           
-    for (let i = 0; i < 70; i++) {
-      const q = i / 70 * 6.28;
-      const lx = sgn * (0.34 + 0.34 * Math.cos(q)), ly = 0.2 * Math.sin(q) + 0.05;
-      for (let j = 0; j < 4; j++) {
-        const zz = -0.06 + j * 0.04;
-        emit(front[0] + lx, front[1] + ly, front[2] + zz + 0.1 * Math.cos(q) * 0.5, 0, 0, 1, col[0], col[1] * 0.95, col[2], RIBBON, 0.6);
-      }
-    }
-    for (let i = 0; i < 40; i++) {                        
-      const u = i / 39;
-      const x = front[0] + sgn * (0.05 + 0.3 * u + 0.04 * Math.sin(u * 7 + t)), y = front[1] - 0.05 - 0.75 * u;
-      for (let j = 0; j < 4; j++) emit(x + (j - 1.5) * 0.03, y, front[2] + 0.04, 0, 0, 1, col[0] * 0.9, col[1] * 0.85, col[2] * 0.95, RIBBON, 0.5);
-    }
-  }
-  for (let i = 0; i < 40; i++) {                           
-    const q = i / 40 * 6.28;
-    emit(front[0] + Math.cos(q) * 0.07, front[1] + 0.05 + Math.sin(q) * 0.07, front[2] + 0.06, Math.cos(q), Math.sin(q), 1, 236, 204, 255, RIBBON, 0.7);
-  }
+function cone(a, b, r0, r1, base, mat, dim, shine, tint) {
+  const R = Math.max(r0, r1), dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy + 1e-12;
+  eachCell(Math.min(a[0], b[0]) - R, Math.min(a[1], b[1]) - R, Math.max(a[0], b[0]) + R, Math.max(a[1], b[1]) + R, (c, r, x, y) => {
+    let tt = ((x - a[0]) * dx + (y - a[1]) * dy) / L2; tt = tt < 0 ? 0 : tt > 1 ? 1 : tt;
+    const rr = lerp(r0, r1, tt), ex = x - a[0] - dx * tt, ey = y - a[1] - dy * tt, d2 = ex * ex + ey * ey;
+    if (d2 > rr * rr) return;
+    put(c, r, base, ex / rr, ey / rr, Math.sqrt(1 - d2 / (rr * rr)), shine, mat, 0, dim * (tint ? tint(x, y, tt) : 1));
+  });
 }
 
-function drawFillers(t) {
-  for (let i = 0; i < fillers.length; i++) {
-    const p = fillers[i], tw = 0.8 + 0.2 * Math.sin(t * 2 + i);
-    emit(p[0], p[1], p[2], 0, 1, 0.3, 250 * tw, 250 * tw, 255 * tw, FILLER, 0.2);
-  }
+function heart(hx, hy, s, base, mat, dim, shine) {
+  if (s * S < ch * 1.3) { putText(hx, hy, "<3", base, dim); return; }   // too small to fill: write it
+  eachCell(hx - 1.2 * s, hy - 1.1 * s, hx + 1.2 * s, hy + 1.3 * s, (c, r, x, y) => {
+    const u = (x - hx) / s, v = (y - hy) / s, a = u * u + v * v - 1;
+    if (a * a * a - u * u * v * v * v > 0) return;
+    const nx = u * 0.55, ny = (v - 0.25) * 0.55;
+    put(c, r, base, nx, ny, Math.sqrt(Math.max(0.05, 1 - nx * nx - ny * ny)), shine, mat, 0, dim);
+  });
 }
 
-function drawPollen(t) {
-  for (const p of pollen) {
-    const y = ((p.y0 + t * p.sp) % 7) - 3.2;
-    const a = p.a + t * 0.05 + 0.3 * Math.sin(t * 0.7 + p.ph);
-    const glow = 0.55 + 0.45 * Math.sin(t * 3 + p.ph * 5);
-    const edge = smooth(-3.2, -2.4, y) * smooth(3.8, 2.8, y);
-    emit(Math.sin(a) * p.r, y, Math.cos(a) * p.r, 0, 0, 1, 255 * glow * edge, 205 * glow * edge, 120 * glow * edge, POLLEN, 0);
+function ik(s, h, l1, l2, bend) {
+  const dx = h[0] - s[0], dy = h[1] - s[1], d = Math.hypot(dx, dy) + 1e-9;
+  const dc = clamp(d, Math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-3);
+  const th = Math.atan2(dy, dx), a = Math.acos(clamp((l1 * l1 + dc * dc - l2 * l2) / (2 * l1 * dc), -1, 1));
+  return [[s[0] + l1 * Math.cos(th + bend * a), s[1] + l1 * Math.sin(th + bend * a)], [s[0] + dx / d * dc, s[1] + dy / d * dc]];
+}
+
+// ---------- NICO ----------
+const NL = { torso: 1.05, neck: 0.08, hr: 0.3, ua: 0.5, fa: 0.47, th: 0.76, sh: 0.76, w: 0.055 };
+function rigNico(t) {
+  const f = 1;
+  let x = lerp(-3.0, -0.8, smooth(T.walk0, T.walk1, t));
+  const ph = (x + 3.0) / 1.3 * Math.PI * 2;
+  const amp = smooth(T.walk0, T.walk0 + 0.5, t) * (1 - smooth(T.walk1 - 0.8, T.walk1, t));
+  const k = smooth(T.kneel0, T.kneel1, t);
+  x -= 0.1 * k;
+  const s = Math.sin(ph), c = Math.cos(ph);
+  let thA = 3 + 26 * amp * s, shA = thA - 34 * amp * Math.max(0, c);
+  let thB = -3 - 26 * amp * s, shB = thB - 34 * amp * Math.max(0, -c);
+  thA = lerp(thA, 86, k); shA = lerp(shA, 3, k); thB = lerp(thB, -3, k); shB = lerp(shB, -94, k);
+  const reach = smooth(T.reach0, T.reach1, t);
+  const torso = (lerp(3 + 2 * amp, 11, k) + 1.6 * Math.sin(t * 1.1)) * D2R, tilt = (-16 * reach + 2 * Math.sin(t * 1.1 + 0.8)) * D2R;
+  const hip0 = [x, 0];
+  const kneeA = add(hip0, dirDn(thA * D2R, f), NL.th), footA = add(kneeA, dirDn(shA * D2R, f), NL.sh);
+  const kneeB = add(hip0, dirDn(thB * D2R, f), NL.th), footB = add(kneeB, dirDn(shB * D2R, f), NL.sh);
+  const lift = -Math.min(kneeA[1], footA[1], kneeB[1], footB[1]);
+  for (const p of [hip0, kneeA, footA, kneeB, footB]) p[1] += lift;
+  const hip = hip0;
+  const shoulder = add(hip, dirUp(torso, f), NL.torso + 0.012 * Math.sin(t * 2.1));
+  const neck = add(shoulder, dirUp(torso + tilt, f), NL.neck);
+  const head = add(neck, dirUp(torso + tilt, f), NL.hr + 0.02);
+  const uaN = (4 - 24 * amp * s) * D2R, uaF = (-4 + 24 * amp * s) * D2R;
+  let handN = add(add(shoulder, dirDn(uaN, f), NL.ua), dirDn(uaN + 14 * D2R, f), NL.fa);
+  let handF = add(add(shoulder, dirDn(uaF, f), NL.ua), dirDn(uaF + 14 * D2R, f), NL.fa);
+  const ringHand = [hip[0] + 1.02, 1.86 + 0.015 * Math.sin(t * 1.7)];
+  const thigh = lerp2(hip, kneeA, 0.55); thigh[1] += 0.07;
+  handN = lerp2(handN, ringHand, reach); handN[1] += 0.12 * Math.sin(Math.PI * reach);
+  handF = lerp2(handF, thigh, smooth(T.kneel0 + 0.3, T.kneel1 + 0.2, t));
+  const [elbowN, hN] = ik(shoulder, handN, NL.ua, NL.fa, -f);
+  const [elbowF, hF] = ik(shoulder, handF, NL.ua, NL.fa, -f);
+  return { f, hip, kneeA, footA, kneeB, footB, shoulder, neck, head, elbowN, handN: hN, elbowF, handF: hF, reach };
+}
+
+function drawNico(t) {
+  const R = rigNico(t), w = NL.w, f = R.f;
+  curObj = 30; limb(R.kneeB, R.footB, w, NICO_C, M_HIM_LIMB, limb(R.hip, R.kneeB, w, NICO_C, M_HIM_LIMB, 0, 0.7), 0.7);
+  curObj = 31; limb(R.shoulder, R.hip, w, NICO_C, M_HIM_LIMB, limb(R.neck, R.shoulder, w, NICO_C, M_HIM_LIMB, 0, 1), 1);
+  curObj = 32; limb(R.kneeA, R.footA, w, NICO_C, M_HIM_LIMB, limb(R.hip, R.kneeA, w, NICO_C, M_HIM_LIMB, 0, 1), 1);
+  curObj = 33; limb(R.elbowF, R.handF, w, NICO_C, M_HIM_LIMB, limb(R.shoulder, R.elbowF, w, NICO_C, M_HIM_LIMB, 0, 0.72), 0.72);
+  curObj = 34;
+  const hc = R.head;
+  ellipse(hc[0], hc[1], NL.hr, NL.hr, 0, NICO_C, M_HIM_FILL, 1, 0.25);
+  // face
+  const up = 0.05 * R.reach, blink = (t % 3.7) < 0.12;
+  const eye = [22, 34, 72];
+  putText(hc[0] + f * 0.05, hc[1] + 0.05 + up, blink ? "-" : "o", eye, 1);
+  putText(hc[0] + f * 0.17, hc[1] + 0.05 + up, blink ? "-" : "o", eye, 1);
+  putText(hc[0] + f * 0.12, hc[1] - 0.1 + up, "\\_/", eye, 1);
+  const shy = smooth(T.ring0, T.ring1 + 0.5, t);
+  if (shy > 0) putText(hc[0] + f * 0.22, hc[1] - 0.04 + up, "~", [255, 120, 160], shy * 0.9);
+  curObj = 35; limb(R.elbowN, R.handN, w, NICO_C, M_HIM_LIMB, limb(R.shoulder, R.elbowN, w, NICO_C, M_HIM_LIMB, 0, 1), 1);
+  curObj = 36; drawRing(t, R.handN);
+}
+
+// ring made of <3
+function drawRing(t, hand) {
+  const g = easeBack(smooth(T.ring0, T.ring1, t));
+  if (g <= 0.02) return;
+  const RR = 0.19 * g, tw = 0.042 * g, C = [hand[0] + 0.02, hand[1] + RR + 0.03];
+  eachCell(C[0] - RR - tw, C[1] - RR - tw, C[0] + RR + tw, C[1] + RR + tw, (c, r, x, y) => {
+    const dx = x - C[0], dy = y - C[1], d = Math.hypot(dx, dy) + 1e-9, q = (d - RR) / tw;
+    if (Math.abs(q) > 1) return;
+    put(c, r, GOLD, dx / d * q, dy / d * q, Math.sqrt(1 - q * q), 0.9, M_RING, 0, 1);
+  });
+  const G = [C[0], C[1] + RR + 0.075 * g], gs = 0.095 * g;
+  eachCell(G[0] - gs, G[1] - gs, G[0] + gs, G[1] + gs, (c, r, x, y) => {
+    const u = (x - G[0]) / gs, v = (y - G[1]) / gs;
+    if (Math.abs(u) + Math.abs(v) * 1.1 > 1) return;
+    put(c, r, GEM_C, Math.sign(u) * 0.45, Math.sign(v) * 0.45, 0.77, 1, M_GEM, 0, 1.1);
+  });
+  // glints on the stone
+  const p = (t - T.ring1) % 1.9;
+  if (t > T.ring1) sparkle(G[0] + 0.03, G[1] + 0.05, 2, Math.exp(-Math.pow((p - 0.25) / 0.18, 2)), [255, 255, 255]);
+  // burst when it first appears
+  const age = t - T.ring1;
+  if (age > -0.1 && age < 1.4) {
+    for (let k = 0; k < 14; k++) {
+      const a = k / 14 * 6.283 + 0.3, d = 0.12 + 0.9 * (1 - Math.exp(-age * 3));
+      const kk = (1 - smooth(0.4, 1.4, age)) * smooth(-0.1, 0.05, age);
+      putText(G[0] + Math.cos(a) * d * 1.1, G[1] + Math.sin(a) * d * 0.8, k % 2 ? "*" : "+", k % 3 ? [255, 236, 160] : [255, 190, 230], kk);
+    }
   }
 }
 
+// ---------- DEMI ----------
+const DS = 0.93;
+const DL = { torso: 1.05 * DS, neck: 0.08 * DS, hr: 0.29, ua: 0.5 * DS, fa: 0.47 * DS, th: 0.76 * DS, sh: 0.76 * DS, w: 0.05 };
+function rigDemi(t) {
+  const f = -1;
+  const ht = t - T.yes;
+  const tuck = 0;   // no hopping
+  const happy = smooth(T.yes, T.yes + 0.5, t);
+  const surprised = smooth(T.ring0, T.ring1, t) * (1 - happy);
+  const sway = Math.sin(t * 1.3);
+  const torso = (1.5 * sway * (1 + happy) + 5 * happy - 4 * surprised) * D2R;
+  const tilt = (5 * happy + 4 * happy * Math.sin(t * 2.4)) * D2R;
+  const thA = 4 + 14 * tuck, shA = thA - 36 * tuck, thB = -4 + 10 * tuck, shB = thB - 30 * tuck;
+  const hip = [1.5, 0];
+  const kneeA = add(hip, dirDn(thA * D2R, f), DL.th), footA = add(kneeA, dirDn(shA * D2R, f), DL.sh);
+  const kneeB = add(hip, dirDn(thB * D2R, f), DL.th), footB = add(kneeB, dirDn(shB * D2R, f), DL.sh);
+  const lift = -Math.min(footA[1], footB[1]) + 0.18 * tuck;
+  for (const p of [hip, kneeA, footA, kneeB, footB]) p[1] += lift;
+  const up = dirUp(torso, f);
+  const shoulder = add(hip, up, DL.torso + 0.012 * Math.sin(t * 1.9 + 1));
+  const neck = add(shoulder, dirUp(torso + tilt, f), DL.neck);
+  const head = add(neck, dirUp(torso + tilt, f), DL.hr + 0.02);
+  const squeeze = 0.07 * tuck;
+  const P = [shoulder[0] + f * 0.43, shoulder[1] - 0.64];
+  const [elbowN, handN] = ik(shoulder, [P[0] + f * 0.04, P[1] - 0.3], DL.ua, DL.fa, -f);
+  const [elbowF, handF] = ik(shoulder, [P[0] + f * 0.37, P[1] + 0.1], DL.ua, DL.fa, -f);
+  return { f, hip, up, kneeA, footA, kneeB, footB, shoulder, neck, head, P, squeeze, elbowN, handN, elbowF, handF, happy, surprised, tuck };
+}
 
+function drawDemi(t) {
+  const R = rigDemi(t), f = R.f, w = DL.w, hc = R.head, hr = DL.hr;
+  // hair behind
+  curObj = 40;
+  const sway = 0.04 * Math.sin(t * 1.6) + 0.05 * R.tuck;
+  const strands = (x, y) => 0.86 + 0.16 * Math.sin(x * 46 + y * 5);
+  cone([hc[0] - f * 0.1, hc[1] - 0.02], [hc[0] - f * (0.24 + sway), hc[1] - 1.0 + 0.08 * R.tuck], 0.3, 0.13, HAIR_C, M_HAIR, 1, 0.45, strands);
+  ellipse(hc[0] - f * 0.03, hc[1] + 0.035, hr + 0.065, hr + 0.065, 0, HAIR_C, M_HAIR, 1, 0.45, null, strands);
+  curObj = 41; limb(R.kneeB, R.footB, w, DEMI_C, M_HER_LIMB, limb(R.hip, R.kneeB, w, DEMI_C, M_HER_LIMB, 0, 0.7), 0.7);
+  curObj = 42; limb(R.elbowF, R.handF, w, DEMI_C, M_HER_LIMB, limb(R.shoulder, R.elbowF, w, DEMI_C, M_HER_LIMB, 0, 0.7), 0.7);
+  curObj = 43; limb(R.kneeA, R.footA, w, DEMI_C, M_HER_LIMB, limb(R.hip, R.kneeA, w, DEMI_C, M_HER_LIMB, 0, 1), 1);
+  curObj = 44; limb(R.shoulder, R.hip, w, DEMI_C, M_HER_LIMB, limb(R.neck, R.shoulder, w, DEMI_C, M_HER_LIMB, 0, 1), 1);
+  curObj = 45; drawDress(R.hip, R.up, t);
+  curObj = 46;
+  ellipse(hc[0], hc[1], hr, hr, 0, DEMI_SKIN, M_HER_FILL, 1, 0.25);
+  // fringe swept over the top and down the back of the head
+  curObj = 47;
+  ellipse(hc[0] - f * 0.03, hc[1] + 0.035, hr + 0.065, hr + 0.065, 0, HAIR_C, M_HAIR, 1.05, 0.5,
+    (x, y) => (y - hc[1]) > 0.05 + 0.13 * ((x - hc[0]) * f / hr), strands);
+  // face
+  const eye = [80, 18, 40], blink = ((t + 1.3) % 4.1) < 0.12;
+  const eg = R.happy > 0.5 ? "^" : R.surprised > 0.5 ? "O" : blink ? "-" : "o";
+  putText(hc[0] + f * 0.06, hc[1] + 0.02, eg, eye, 1);
+  putText(hc[0] + f * 0.17, hc[1] + 0.02, eg, eye, 1);
+  putText(hc[0] + f * 0.14, hc[1] - 0.12, R.happy > 0.5 ? "\\__/" : R.surprised > 0.5 ? "o" : "\\_/", eye, 1);
+  const blush = 0.35 + 0.65 * Math.max(R.surprised, R.happy);
+  putText(hc[0] + f * 0.25, hc[1] - 0.06, "~", [255, 100, 145], blush);
+  putText(hc[0] - f * 0.01, hc[1] - 0.07, "~", [255, 100, 145], blush);
+  curObj = 47; const g = limb(R.shoulder, R.elbowN, w, DEMI_C, M_HER_LIMB, 0, 0.9);   // upper arm behind the plush
+  drawPanda(R.P, R.squeeze, t);
+  curObj = 52; limb(R.elbowN, R.handN, w, DEMI_C, M_HER_LIMB, g, 1);                  // forearm hugging it
+  return R;
+}
+
+function drawDress(hip, up, t) {
+  const side = [up[1], -up[0]], top = 0.5, bot = -0.3;
+  eachCell(hip[0] - 0.5, hip[1] - 0.4, hip[0] + 0.5, hip[1] + 0.6, (c, r, x, y) => {
+    const px = x - hip[0], py = y - hip[1];
+    const v = px * up[0] + py * up[1], u = px * side[0] + py * side[1];
+    if (v > top || v < bot + 0.022 * Math.sin(u * 28 + t * 3.2)) return;
+    const a = (top - v) / (top - bot), hw = lerp(0.09, 0.41, Math.pow(a, 0.9));
+    if (Math.abs(u) > hw) return;
+    const q = u / hw, sash = Math.abs(v - 0.3) < 0.035;
+    put(c, r, sash ? [255, 200, 226] : DRESS_C, side[0] * q * 0.85, side[1] * q * 0.85 + 0.1, Math.sqrt(1 - q * q * 0.72),
+      sash ? 0.7 : 0.3, M_DRESS, 0, (0.88 + 0.12 * Math.cos(q * 9)) * lerp(1.05, 0.88, a));
+  });
+}
+
+// panda plush: white = DEMI, black = NICO
+const PS = 1.3;   // panda size
+function drawPanda(P, squeeze, t) {
+  const k = PS, sxq = (1 + squeeze * 0.7) * k, syq = (1 - squeeze) * k, bob = 0.015 * Math.sin(t * 2.3);
+  const X = (u) => P[0] + u * sxq, Y = (v) => P[1] + v * syq;
+  const hx = X(0.01 * Math.sin(t * 1.7)), hy = Y(0.33) + bob;
+  curObj = 48;
+  ellipse(X(-0.14), Y(-0.23), 0.1 * k, 0.085 * k, 0, PB_C, M_PB, 1, 0.2);           // feet
+  ellipse(X(0.14), Y(-0.23), 0.1 * k, 0.085 * k, 0, PB_C, M_PB, 1, 0.2);
+  ellipse(hx - 0.17 * k, hy + 0.16 * k, 0.08 * k, 0.08 * k, 0, PB_C, M_PB, 1, 0.2); // ears
+  ellipse(hx + 0.17 * k, hy + 0.16 * k, 0.08 * k, 0.08 * k, 0, PB_C, M_PB, 1, 0.2);
+  curObj = 49;
+  ellipse(X(0), Y(0), 0.25 * sxq, 0.24 * syq, 0, PW_C, M_PW, 1, 0.3);              // body
+  curObj = 50;
+  limb([X(-0.15), Y(0.12)], [X(-0.25), Y(-0.04)], 0.07 * k, PB_C, M_PB, 0, 1);      // arms
+  limb([X(0.15), Y(0.12)], [X(0.25), Y(-0.04)], 0.07 * k, PB_C, M_PB, 0, 1);
+  curObj = 51;
+  ellipse(hx, hy, 0.23 * k, 0.215 * k, 0, PW_C, M_PW, 1, 0.3);                       // head
+  ellipse(hx - 0.085 * k, hy, 0.058 * k, 0.075 * k, 0.45, PB_C, M_PB, 1, 0.3);      // eye patches
+  ellipse(hx + 0.085 * k, hy, 0.058 * k, 0.075 * k, -0.45, PB_C, M_PB, 1, 0.3);
+  putText(hx - 0.08 * k, hy + 0.015 * k, "o", [255, 255, 255], 1);
+  putText(hx + 0.08 * k, hy + 0.015 * k, "o", [255, 255, 255], 1);
+  putText(hx, hy - 0.08 * k, "v", [40, 40, 52], 1);                                // nose
+  putText(hx, hy - 0.14 * k, "w", [70, 70, 84], 1);                                // mouth
+}
+
+// ---------- hearts, sparkles, background ----------
+function drawStars(t) {
+  curObj = 1;
+  for (const s of stars) {
+    const tw = 0.5 + 0.5 * Math.sin(t * s.sp + s.ph), k = (0.12 + 0.5 * tw * tw) * s.b;
+    putText(s.x, s.y, tw > 0.9 ? "+" : tw > 0.45 ? "·" : ".", s.c, k);
+  }
+}
+function drawFloor() {
+  curObj = 2;
+  const r = Math.floor(sy(-0.075) / ch);
+  for (let c = 0; c < cols; c++) {
+    const x = ((c + 0.5) * cw - OX) / S, e = smooth(4.5, 1.2, Math.abs(x - 0.3));
+    if (e > 0) putFlat(c, r, [150, 100, 175], "_", e * 0.75);
+  }
+}
+function drawDust(t) {
+  curObj = 3;
+  const k0 = 0.25 + 0.75 * smooth(T.yes, T.yes + 1.5, t);
+  for (const d of dust) {
+    const y = ((d.y0 + t * d.sp) % 5) - 0.1, x = d.x + 0.2 * Math.sin(t * 0.6 + d.ph);
+    const tw = 0.5 + 0.5 * Math.sin(t * 3 + d.ph * 5), e = smooth(-0.1, 0.5, y) * smooth(4.9, 4.2, y);
+    putText(x, y, tw > 0.85 ? "+" : "·", d.c, k0 * e * (0.3 + 0.7 * tw));
+  }
+}
+function drawStreamHearts(t) {
+  curObj = 4;
+  if (t < T.yes) return;
+  const rate = 0.3, life = 7;
+  const n1 = Math.floor((t - T.yes) / rate);
+  for (let k = Math.max(0, n1 - Math.ceil(life / rate)); k <= n1; k++) {
+    const age = t - T.yes - k * rate;
+    if (age < 0 || age > life) continue;
+    const h1 = hash(k * 3.1 + 1), h2 = hash(k * 7.7 + 2), h3 = hash(k * 1.3 + 5);
+    const x = -2.0 + h1 * 4.6 + 0.15 * Math.sin(age * 1.5 + h2 * 6);
+    const y = 0.4 + h2 * 2.2 + age * (0.33 + 0.25 * h3);
+    const kk = smooth(0, 0.6, age) * (1 - smooth(life - 1.8, life, age)) * (0.55 + 0.45 * h1) * smooth(5.2, 4.4, y);
+    heart(x, y, 0.035 + 0.08 * h3 * h3, HCOL[k % 5], M_HEART, kk, 0.5);
+  }
+}
+function drawBurst(t, from) {
+  curObj = 60;
+  const age = t - T.yes;
+  if (age < 0 || age > 3.4) return;
+  for (let k = 0; k < 9; k++) {
+    const a = (-64 + k * 16 + (hash(k) - 0.5) * 10) * D2R, d = 1.15 * (1 - Math.exp(-age * 2.4));
+    const x = from[0] + Math.sin(a) * d, y = from[1] + 0.25 + Math.cos(a) * d + 0.22 * age;
+    heart(x, y, (0.06 + 0.05 * hash(k + 3)) * easeBack(smooth(0, 0.35, age)), HCOL[k % 5], M_HEART, 1 - smooth(2.3, 3.4, age), 0.5);
+  }
+}
+function drawBigHeart(t) {
+  curObj = 5;
+  const a = smooth(T.big, T.big + 0.9, t);
+  if (a <= 0) return;
+  const p = (t - T.big) % 1.15;
+  const beat = Math.exp(-Math.pow((p - 0.05) / 0.07, 2)) + 0.55 * Math.exp(-Math.pow((p - 0.29) / 0.07, 2));
+  const s = 0.46 * easeBack(a) * (1 + 0.06 * beat);
+  heart(0.3, 3.75, s, [255, 78, 128], M_HEART, 0.9 + 0.25 * beat, 0.6);
+  const txt = HIM + " + " + HER;
+  if (a > 0.7) putText(0.3, 3.83, (txt.length * cw < 1.6 * s * S) ? txt : HIM[0] + " + " + HER[0], [255, 244, 250], smooth(0.7, 1, a));
+}
+
+// ---------- compose ----------
 const styleCache = new Map();
 const styleOf = (key) => { let s = styleCache.get(key); if (!s) { s = `rgb(${(key >> 8) * 17},${((key >> 4) & 15) * 17},${(key & 15) * 17})`; styleCache.set(key, s); } return s; };
-let keyCount = new Uint32Array(4096), order = new Int32Array(1), chars = [];
 
-function glyph(i, col, row) {
+function glyph(i, c, r) {
   const m = cm[i], lum = cl[i];
-  if (m === POLLEN) return lum > 0.6 ? "+" : "·";
-  if (m === FILLER) return "*";
+  switch (m) {
+    case M_GLYPH: return gl[i];
+    case M_HIM_LIMB: return lum < 0.45 ? himL[gi[i] % HIM.length] : HIM[gi[i] % HIM.length];
+    case M_HER_LIMB: return lum < 0.45 ? herL[gi[i] % HER.length] : HER[gi[i] % HER.length];
+    case M_RING: case M_HEART: return c % 2 ? "3" : "<";
+    case M_GEM: return lum > 1 ? "*" : "+";
+  }
   if (lum < 0.2) return ".";
   if (lum < 0.33) return ":";
-  switch (m) {
-    case PETAL: case SPECK: { const c = petalWord[(col + row * 3) % petalWord.length]; return lum > 0.95 ? c.toUpperCase() : c; }
-    case LEAF: { const c = leafWord[(col + row * 2) % leafWord.length]; return lum > 0.95 ? c.toUpperCase() : c; }
-    case STEM: return "|";
-    case RIBBON: return (col + row) % 2 ? "<" : "3";
-    case FILAMENT: return "'";
-    case ANTHER: return "#";
-    case PISTIL: return "+";
-  }
-  return ".";
+  const word = (m === M_HIM_FILL || m === M_PB) ? HIM : HER;
+  const ch0 = word[(c + r * 3) % word.length];
+  return lum > ((m === M_PW || m === M_PB) ? 0.6 : 0.9) ? ch0 : ch0.toLowerCase();
 }
-
 
 function frame(t) {
   fade = smooth(0, 1.6, t);
-  const yaw = 0.5 + t * 0.24;
-  cyw = Math.cos(yaw); syw = Math.sin(yaw);
-  zb.fill(1e9); cm.fill(0);
-  curObj = 20; drawStems();
-  curObj = 21; drawLeaves();
-  curObj = 22; drawRibbon(t);
-  curObj = 23; drawFillers(t);
-  lilies.forEach((L, k) => { curObj = k + 1; 
-    const open = smooth(L.delay, L.delay + 3.6, t);
-    const breathe = 1 - 0.035 * (0.5 + 0.5 * Math.sin(t * 0.9 + L.seed));
-    drawLily(L, open * breathe, t);
-  });
-  curObj = 0; drawPollen(t);
+  cm.fill(0);
+  drawStars(t);
+  drawFloor();
+  drawDust(t);
+  drawStreamHearts(t);
+  drawBigHeart(t);      // on top of the floating ones so it stays a clean shape
+  drawNico(t);
+  const D = drawDemi(t);
+  drawBurst(t, D.head);
 
-  
+  // dark seam where one part passes in front of another
   const n = cols * rows;
   for (let r = 1; r < rows - 1; r++) for (let c = 1; c < cols - 1; c++) {
     const i = r * cols + c;
-    if (cm[i]) continue;
-    for (const [a, b] of [[i - 1, i + 1], [i - cols, i + cols]]) {
-      if (cm[a] && cm[b] && cm[a] !== POLLEN && Math.abs(zb[a] - zb[b]) < 0.25) {
-        zb[i] = zb[a]; cm[i] = cm[a]; co[i] = co[a]; cl[i] = cl[a]; cr[i] = (cr[a] + cr[b]) / 2; cg[i] = (cg[a] + cg[b]) / 2; cbl[i] = (cbl[a] + cbl[b]) / 2;
-        break;
-      }
+    if (!SOLID[cm[i]] || co[i] < 10) continue;
+    const o = co[i];
+    if ((SOLID[cm[i - 1]] && co[i - 1] > o) || (SOLID[cm[i + 1]] && co[i + 1] > o) ||
+        (SOLID[cm[i - cols]] && co[i - cols] > o) || (SOLID[cm[i + cols]] && co[i + cols] > o)) {
+      cr[i] *= 0.5; cg[i] *= 0.5; cb[i] *= 0.5; cl[i] *= 0.6;
     }
   }
-  if (order.length < n) order = new Int32Array(n);
   keyCount.fill(0);
-  const keys = new Uint16Array(n);
-  chars.length = n;
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const i = r * cols + c;
+  for (let i = 0; i < n; i++) {
     if (!cm[i]) { keys[i] = 0; continue; }
-    let k = 1;
-    const z = zb[i];
-    if (cm[i] !== POLLEN) {
-      
-      for (const j of [c > 0 ? i - 1 : -1, c < cols - 1 ? i + 1 : -1, r > 0 ? i - cols : -1, r < rows - 1 ? i + cols : -1]) {
-        if (j < 0 || !cm[j] || cm[j] === POLLEN) continue;
-        if (z - zb[j] > 0.3 || (co[j] !== co[i] && zb[j] < z - 0.02 && co[i] < 20)) { k = 0.5; break; }
-      }
-    }
-    const R8 = clamp(cr[i] * k, 0, 255), G8 = clamp(cg[i] * k, 0, 255), B8 = clamp(cbl[i] * k, 0, 255);
+    const R8 = clamp(cr[i], 0, 255), G8 = clamp(cg[i], 0, 255), B8 = clamp(cb[i], 0, 255);
     if (R8 + G8 + B8 < 24) { keys[i] = 0; continue; }
     keys[i] = (Math.round(R8 / 17) << 8) | (Math.round(G8 / 17) << 4) | Math.round(B8 / 17);
     keyCount[keys[i]]++;
-    chars[i] = glyph(i, c, r);
   }
-  
-  const start = new Uint32Array(4097);
-  for (let k = 0; k < 4096; k++) start[k + 1] = start[k] + (k === 0 ? 0 : keyCount[k]);
+  start[0] = 0; start[1] = 0;
+  for (let k = 1; k < 4096; k++) start[k + 1] = start[k] + keyCount[k];
   const pos = start.slice();
   for (let i = 0; i < n; i++) if (keys[i]) order[pos[keys[i]]++] = i;
 
@@ -397,44 +502,53 @@ function frame(t) {
   ctx.fillRect(0, 0, W, H);
   ctx.font = font;
   ctx.textBaseline = "top";
+  ctx.textAlign = "left";
   for (let k = 1; k < 4096; k++) {
     if (start[k + 1] === start[k]) continue;
     ctx.fillStyle = styleOf(k);
     for (let j = start[k]; j < start[k + 1]; j++) {
-      const i = order[j];
-      ctx.fillText(chars[i], (i % cols) * cw, Math.floor(i / cols) * ch);
+      const i = order[j], c = i % cols, r = (i / cols) | 0;
+      const g = glyph(i, c, r);
+      if (g !== " ") ctx.fillText(g, c * cw, r * ch);
     }
   }
   drawMessage(t);
+  bloom();
+}
+
+function bloom() {
+  b1.clearRect(0, 0, bc1.width, bc1.height); b1.drawImage(canvas, 0, 0, bc1.width, bc1.height);
+  b2.clearRect(0, 0, bc2.width, bc2.height); b2.drawImage(bc1, 0, 0, bc2.width, bc2.height);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.imageSmoothingEnabled = true;
+  ctx.globalAlpha = 0.5; ctx.drawImage(bc2, 0, 0, W, H);
+  ctx.globalAlpha = 0.3; ctx.drawImage(bc1, 0, 0, W, H);
+  ctx.restore();
 }
 
 function drawMessage(t) {
-  const fs = Math.max(15 * DPR, Math.min(W / 16, H / 22));
+  const fs = Math.max(15 * DPR, Math.min(W / 18, H / 24));
   ctx.font = `${fs}px ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace`;
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
-  const t1 = 3.2, rate = 9;
+  const t1 = T.text, rate = 10;
   const n1 = clamp(Math.floor((t - t1) * rate), 0, LINE1.length);
-  const t2 = t1 + LINE1.length / rate + 0.7;
-  const n2 = clamp(Math.floor((t - t2) * rate), 0, LINE2.length);
   const blink = Math.floor(t * 2) % 2 === 0 ? "_" : " ";
-  const y1 = H - fs * 2.3, y2 = H - fs * 1.0;
   ctx.fillStyle = "rgb(255,186,214)";
-  if (t > t1 - 0.5) ctx.fillText(LINE1.slice(0, n1) + (n1 < LINE1.length ? blink : " "), W / 2, y1);
-  ctx.fillStyle = "rgb(205,170,250)";
-  ctx.font = `${fs * 0.72}px ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace`;
-  if (t > t2) ctx.fillText(LINE2.slice(0, n2) + (n2 < LINE2.length ? blink : (n1 === LINE1.length ? blink : " ")), W / 2, y2);
+  if (t > t1 - 0.5) ctx.fillText(LINE1.slice(0, n1) + blink, W / 2, H - fs * 1.7);
   ctx.textAlign = "left";
 }
 
-
 window.__drawAt = (t) => frame(t);
+let t0 = null;
+canvas.addEventListener("click", () => { t0 = null; });   // tap to watch it again
 if (location.hash !== "#still") {
-  let t0 = null, last = 0;
+  let last = 0;
   const loop = (now) => {
     requestAnimationFrame(loop);
     if (t0 === null) t0 = now;
-    if (now - last < 1000 / 40) return;      
+    if (now - last < 1000 / 40) return;
     last = now;
     frame((now - t0) / 1000);
   };
